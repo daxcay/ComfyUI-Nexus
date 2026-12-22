@@ -33,6 +33,16 @@ export class NexusPromptControl extends EventTarget {
             this.api.addEventListener(event, this.handleComfyEvents.bind(this));
         });
 
+        // Prefer "b_preview_with_metadata" (image in detail.blob; "b_preview" is deprecated in the
+        // ComfyUI frontend). It is relayed as "b_preview" so the Nexus socket protocol is unchanged.
+        // "b_preview" stays for older frontends/servers and legacy-only preview frames.
+        this.lastMetadataBlob = null
+        this.api.addEventListener('b_preview_with_metadata', ({ detail }) => {
+            if (!detail?.blob) return;
+            this.lastMetadataBlob = detail.blob
+            this.handleComfyEvents({ type: 'b_preview', detail: detail.blob, fromMetadata: true })
+        });
+
         this.handleProgressDraw()
         this.handleControl(false)
         this.handleEditor(false)
@@ -136,6 +146,8 @@ export class NexusPromptControl extends EventTarget {
 
     handleComfyEvents(evt) {
         if (evt.type === "b_preview") {
+            // The frontend emits both events for metadata frames; skip the Blob already relayed.
+            if (!evt.fromMetadata && evt.detail === this.lastMetadataBlob) return;
             this.blobToBase64(evt.detail).then((result) => {
                 this.nexusSocket.sendMessage(evt.type, { detail: result }, false)
             });
